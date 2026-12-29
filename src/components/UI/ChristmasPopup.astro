@@ -14,50 +14,73 @@
             <div class="flex flex-col md:flex-row min-h-full">
                 <!-- Image Section -->
                 <div class="hidden md:block md:w-1/2 bg-gray-100 relative min-h-[300px] md:min-h-0">
-                    <img 
-                        src="/uploads/christmas-wishes.png" 
-                        alt="Boże Narodzenie" 
+                    <img
+                        id="christmas-popup-image"
+                        src="/uploads/christmas-wishes.png"
+                        data-fallback="/uploads/christmas-wishes.png"
+                        alt="Życzenia Bożonarodzeniowe"
                         class="absolute inset-0 w-full h-full object-cover"
                     />
                 </div>
 
                 <!-- Content Section -->
                 <div class="w-full md:w-1/2 p-8 md:p-12 lg:p-16 flex flex-col justify-center bg-gradient-to-br from-amber-50 to-orange-50 text-center">
-                <div class="mb-6">
-                    <p class="font-serif italic text-amber-800 text-lg leading-relaxed">
-                    „Pan sam da wam znak” <br>
-                    „Syn został nam dany”
-                    </p>
-                </div>
-
-                <div class="space-y-4 text-gray-800 font-light leading-relaxed text-lg">
-                    <p class="font-semibold text-base mb-2">Drodzy Bracia i Siostry,</p>
-                    <p>
-                        Życzę Wam, aby narodzenie Jezusa Chrystusa - Syna Bożego dało pokój i radość w codziennym życiu.
-                    </p>
-                    <p>
-                        Niech przychodzący do nas Pan darzy Was swoimi łaskami, zdrowiem, szczęściem, radością i wszelką pomyślnością, a nadchodzący Nowy 2026 Rok będzie dużo lepszy od tego, który zaraz się zakończy.
-                    </p>
-                    <p>
-                        Życzę wszelkiego dobra, rodzinnej bliskości, świątecznego wypoczynku, jak też realizacji wszystkich dobrych planów i zamiarów.
-                    </p>
-                </div>
-
-                <div class="mt-8 pt-4 border-t border-amber-200 sm:mt:1">
-                    <p class="font-light text-base mb-1">SZCZĘŚĆ BOŻE I WSZYSTKIEGO NAJLEPSZEGO!</p>
-                    <p class="font-serif text-amber-800 mt-2">KS. Aleksander M. Leszczyński</p>
+                    <div id="christmas-wishes-content" class="christmas-wishes-content text-gray-800 font-light leading-relaxed text-lg"></div>
                 </div>
             </div>
         </div>
     </div>
 </div>
 
+<style is:global>
+    .christmas-wishes-content p {
+        margin-bottom: 1rem;
+    }
+
+    .christmas-wishes-content p:last-child {
+        margin-bottom: 0;
+    }
+
+    .christmas-wishes-content strong {
+        font-weight: 600;
+    }
+
+    .christmas-wishes-content em {
+        font-style: italic;
+    }
+
+    .christmas-wishes-content blockquote {
+        margin: 1.5rem 0;
+        font-family: "Playfair Display", Georgia, serif;
+        font-style: italic;
+        color: #92400e;
+        font-size: 1.125rem;
+        line-height: 1.75;
+    }
+
+    .christmas-wishes-content blockquote p {
+        margin-bottom: 0.25rem;
+    }
+
+    .christmas-wishes-content hr {
+        margin: 2rem 0;
+        border-color: #fde68a;
+    }
+</style>
+
 <script>
+    import { marked } from "marked";
+    import {
+        FALLBACK_CHRISTMAS_WISHES_IMAGE,
+        fetchChristmasWishes,
+        type ChristmasWishes,
+    } from "../../utils/christmas-wishes";
+
     const POPUP_ID = 'christmas-popup';
     const CONTENT_ID = 'christmas-popup-content';
     const STORAGE_KEY = 'christmas_popup_last_seen';
 
-    function isWithinChristmasWindow(now) {
+    function isWithinChristmasWindow(now: Date): boolean {
         // Show from Dec 24 through Feb 1 (inclusive), spanning the year boundary.
         const year = now.getFullYear();
         const dec24ThisYear = new Date(year, 11, 24, 0, 0, 0, 0);
@@ -73,7 +96,17 @@
         return now >= start && now <= end;
     }
 
-    function initPopup() {
+    function isWishesForCurrentSeason(wishes: ChristmasWishes, now: Date): boolean {
+        const seasonYear = now.getMonth() === 11 ? now.getFullYear() : now.getFullYear() - 1;
+        const seasonStart = new Date(seasonYear, 8, 1, 0, 0, 0, 0);
+        const seasonEnd = new Date(seasonYear + 1, 1, 2, 0, 0, 0, 0);
+        const publishedDate = wishes.data.date;
+
+        // Use only wishes published for this Christmas season (e.g. Dec 2026 - Feb 2027).
+        return publishedDate >= seasonStart && publishedDate <= seasonEnd;
+    }
+
+    async function initPopup(): Promise<void> {
         const now = new Date();
         if (!isWithinChristmasWindow(now)) return;
 
@@ -82,6 +115,7 @@
         const closeBtn = document.getElementById('close-popup');
 
         if (!popup || !content || !closeBtn) return;
+        if (popup.dataset.initialized === 'true') return;
 
         // Check if shown today
         const lastSeen = localStorage.getItem(STORAGE_KEY);
@@ -91,12 +125,35 @@
             return;
         }
 
+        popup.dataset.initialized = 'true';
+
+        const wishes = await fetchChristmasWishes();
+        if (!wishes || !isWishesForCurrentSeason(wishes, now)) {
+            return;
+        }
+
+        const wishesContent = document.getElementById('christmas-wishes-content');
+        if (wishesContent) {
+            wishesContent.innerHTML = marked.parse(wishes.content, { async: false }) as string;
+        }
+
+        const image = document.getElementById('christmas-popup-image') as HTMLImageElement | null;
+        if (image) {
+            const fallbackImage = image.dataset.fallback || FALLBACK_CHRISTMAS_WISHES_IMAGE;
+            image.alt = wishes.data.title;
+            image.onerror = () => {
+                image.onerror = null;
+                image.src = fallbackImage;
+            };
+            image.src = wishes.data.image || fallbackImage;
+        }
+
         // Show popup function
         const showPopup = () => {
             popup.classList.remove('hidden');
             // Trigger reflow
-            void popup.offsetWidth; 
-            
+            void popup.offsetWidth;
+
             popup.classList.remove('opacity-0');
             content.classList.remove('scale-95');
             content.classList.add('scale-100');
@@ -107,7 +164,7 @@
             popup.classList.add('opacity-0');
             content.classList.remove('scale-100');
             content.classList.add('scale-95');
-            
+
             setTimeout(() => {
                 popup.classList.add('hidden');
             }, 300); // match transition duration
@@ -118,7 +175,7 @@
 
         // Event listeners
         closeBtn.addEventListener('click', hidePopup);
-        
+
         // Close on click outside
         popup.addEventListener('click', (e) => {
             if (e.target === popup) {
